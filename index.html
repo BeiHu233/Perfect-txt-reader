@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>我的 TXT 阅读器</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+        body {
+            font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            background: #f5f5f5;
+        }
+        header {
+            background: #2c3e50;
+            color: white;
+            padding: 10px 15px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+        header h1 {
+            font-size: 1.2rem;
+            margin-right: auto;
+        }
+        button {
+            background: #3498db;
+            border: none;
+            color: white;
+            padding: 8px 12px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 0.9rem;
+            transition: background 0.2s;
+        }
+        button:hover {
+            background: #2980b9;
+        }
+        select {
+            padding: 6px;
+            border-radius: 4px;
+            border: 1px solid #ccc;
+        }
+        .main {
+            display: flex;
+            flex: 1;
+            overflow: hidden;
+        }
+        .sidebar {
+            width: 220px;
+            background: white;
+            border-right: 1px solid #ddd;
+            display: flex;
+            flex-direction: column;
+        }
+        .sidebar h2 {
+            font-size: 1rem;
+            padding: 10px;
+            background: #ecf0f1;
+            border-bottom: 1px solid #ddd;
+        }
+        #chapter-list {
+            flex: 1;
+            overflow-y: auto;
+            list-style: none;
+            padding: 5px;
+        }
+        #chapter-list li {
+            padding: 8px 10px;
+            cursor: pointer;
+            border-radius: 3px;
+            font-size: 0.9rem;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        #chapter-list li:hover {
+            background: #e8f0fe;
+        }
+        #chapter-list li.active {
+            background: #d0e1f9;
+            color: #1a5276;
+        }
+        .content-area {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            background: white;
+        }
+        #text-display {
+            flex: 1;
+            padding: 20px;
+            overflow-y: auto;
+            font-size: 16px;
+            line-height: 1.8;
+            white-space: pre-wrap;
+            word-wrap: break-word;
+            border: none;
+            outline: none;
+            font-family: "Microsoft YaHei", "PingFang SC", serif;
+        }
+        .status-bar {
+            padding: 5px 10px;
+            background: #ecf0f1;
+            border-top: 1px solid #ddd;
+            font-size: 0.8rem;
+            color: #555;
+        }
+        input[type="file"] {
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <h1>📖 TXT 阅读器</h1>
+        <button id="open-btn">打开文件</button>
+        <select id="encoding-select">
+            <option value="UTF-8">UTF-8</option>
+            <option value="GBK">GBK (中文Windows常用)</option>
+            <option value="Big5">Big5 (繁体)</option>
+            <option value="UTF-16">UTF-16</option>
+        </select>
+        <button id="font-inc">字体+</button>
+        <button id="font-dec">字体-</button>
+        <input type="file" id="file-input" accept=".txt,text/plain">
+    </header>
+    <div class="main">
+        <div class="sidebar">
+            <h2>章节列表</h2>
+            <ul id="chapter-list"></ul>
+        </div>
+        <div class="content-area">
+            <div id="text-display" contenteditable="false"></div>
+            <div class="status-bar" id="status">就绪</div>
+        </div>
+    </div>
+
+    <script>
+        const openBtn = document.getElementById('open-btn');
+        const fileInput = document.getElementById('file-input');
+        const textDisplay = document.getElementById('text-display');
+        const chapterList = document.getElementById('chapter-list');
+        const status = document.getElementById('status');
+        const fontInc = document.getElementById('font-inc');
+        const fontDec = document.getElementById('font-dec');
+        const encodingSelect = document.getElementById('encoding-select');
+
+        let chapterPositions = []; // 存储 {line: 行号, title: 标题, offset: 字符偏移量}
+        let currentFontSize = 16;
+
+        // 打开文件按钮触发文件选择
+        openBtn.addEventListener('click', () => fileInput.click());
+
+        // 文件选择后读取
+        fileInput.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            const encoding = encodingSelect.value; // 获取用户选择的编码
+            const reader = new FileReader();
+            reader.onload = (event) => {
+                const content = event.target.result;
+                displayContent(content);
+                status.textContent = `已加载：${file.name}（${(file.size/1024).toFixed(1)} KB，编码：${encoding}）`;
+            };
+            reader.onerror = () => {
+                alert('读取文件失败，请重试');
+            };
+            // 使用用户选择的编码读取
+            reader.readAsText(file, encoding);
+        });
+
+        // 显示内容并提取章节
+        function displayContent(content) {
+            textDisplay.textContent = content;
+            extractChapters(content);
+            // 重置滚动
+            textDisplay.scrollTop = 0;
+        }
+
+        // 提取章节标题（基于行）
+        function extractChapters(content) {
+            chapterPositions = [];
+            chapterList.innerHTML = '';
+            const lines = content.split('\n');
+            const regex = /^\s*第[0-9一二三四五六七八九十百千万零两]+[章回节卷集部].*/;
+            let charCount = 0; // 当前字符偏移
+            for (let i = 0; i < lines.length; i++) {
+                const line = lines[i];
+                if (regex.test(line)) {
+                    const title = line.trim();
+                    chapterPositions.push({
+                        line: i + 1,
+                        title: title,
+                        offset: charCount
+                    });
+                    // 创建列表项
+                    const li = document.createElement('li');
+                    li.textContent = title;
+                    li.dataset.index = chapterPositions.length - 1;
+                    li.addEventListener('click', () => jumpToChapter(li.dataset.index));
+                    chapterList.appendChild(li);
+                }
+                charCount += line.length + 1; // +1 是换行符
+            }
+            if (chapterPositions.length === 0) {
+                status.textContent += '（未检测到章节标题）';
+            } else {
+                status.textContent += `（检测到 ${chapterPositions.length} 个章节）`;
+            }
+        }
+
+        // 跳转到指定章节
+        function jumpToChapter(index) {
+            index = parseInt(index);
+            if (index < 0 || index >= chapterPositions.length) return;
+            const title = chapterPositions[index].title;
+            const text = textDisplay.textContent;
+            const pos = text.indexOf(title, chapterPositions[index].offset);
+            if (pos !== -1) {
+                const range = document.createRange();
+                const textNode = textDisplay.firstChild;
+                if (textNode) {
+                    range.setStart(textNode, pos);
+                    range.collapse(true);
+                    const rect = range.getBoundingClientRect();
+                    const scrollTop = textDisplay.scrollTop + rect.top - textDisplay.getBoundingClientRect().top;
+                    textDisplay.scrollTo({ top: scrollTop - 20, behavior: 'smooth' });
+                }
+            }
+            document.querySelectorAll('#chapter-list li').forEach(li => li.classList.remove('active'));
+            document.querySelectorAll('#chapter-list li')[index].classList.add('active');
+        }
+
+        // 字体调整
+        fontInc.addEventListener('click', () => {
+            currentFontSize = Math.min(32, currentFontSize + 1);
+            textDisplay.style.fontSize = currentFontSize + 'px';
+        });
+        fontDec.addEventListener('click', () => {
+            currentFontSize = Math.max(10, currentFontSize - 1);
+            textDisplay.style.fontSize = currentFontSize + 'px';
+        });
+
+        // 初始字体
+        textDisplay.style.fontSize = currentFontSize + 'px';
+    </script>
+</body>
+</html>
